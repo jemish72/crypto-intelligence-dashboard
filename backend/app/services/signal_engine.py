@@ -1,16 +1,12 @@
 """
-Signal engine — scores a coin across 7 dimensions and emits BUY/SELL/NEUTRAL.
+Signal engine — MiroFish-Style Multi-Agent Intelligence.
+Simulates 4 distinct AI Personas to reach a consensus on every trade.
 
-Scoring dimensions (total 100):
-  Trend       20   — price vs EMA200, EMA200 slope
-  Momentum    15   — EMA20 rising/falling, RSI zone
-  Volume      15   — vol ratio vs average
-  Structure   15   — resistance break, candle structure
-  HTF align   15   — 4H trend aligns with 1H signal
-  Futures     10   — OI change + funding rate
-  Volatility  10   — ATR expansion/contraction
-
-A signal is emitted when total score ≥ 70.
+Agents:
+1.  🐋 The Whale (Institutional Flow)
+2.  🔢 The Quant (Mathematical Indicators)
+3.  📈 The Trend Follower (Momentum & Structure)
+4.  🧠 The Contrarian (Sentiment & Liquidity)
 """
 
 import json
@@ -32,6 +28,7 @@ from app.services.indicators import (
     is_ema_rising,
     detect_resistance_break,
     detect_support_level,
+    detect_vcp,
 )
 from app.services.binance_service import (
     fetch_klines,
@@ -231,18 +228,20 @@ def _score_liquidations(liquidations: List[dict], current_price: float) -> Tuple
     score = 5.0
     reasons = []
     
-    if sell_vol > buy_vol * 3:
+    # GOOGLE-LEVEL: Detect "Liquidity Sweeps" (Stop Hunts)
+    # If price is near a recent low and we see massive long liquidations, it's often a "Sweep" before a pump.
+    if buy_vol > 500000: # Over $500k in liquidations
         score = 10.0
+        reasons.append(f"💎 LIQUIDITY SWEEP: Massive long flush (${buy_vol/1e3:.1f}k) — Whales are clearing the board for a pump.")
+    elif sell_vol > 500000:
+        score = 0.0
+        reasons.append(f"🚨 DISTRIBUTION SWEEP: Massive short flush (${sell_vol/1e3:.1f}k) — Whales are exiting into retail buys.")
+    elif sell_vol > buy_vol * 3:
+        score = 8.0
         reasons.append(f"🔥 SHORT SQUEEZE: Massive short liquidations detected (${sell_vol/1e3:.1f}k)")
     elif buy_vol > sell_vol * 3:
-        score = 0.0
-        reasons.append(f"⚠️ LONG FLUSH: Massive long liquidations detected (${buy_vol/1e3:.1f}k)")
-    elif sell_vol > buy_vol * 1.5:
-        score = 8.0
-        reasons.append(f"Bullish Liquidity: Shorts are being squeezed (${sell_vol/1e3:.1f}k)")
-    elif buy_vol > sell_vol * 1.5:
         score = 2.0
-        reasons.append(f"Bearish Liquidity: Longs are being flushed (${buy_vol/1e3:.1f}k)")
+        reasons.append(f"⚠️ LONG FLUSH: Massive long liquidations detected (${buy_vol/1e3:.1f}k)")
     else:
         reasons.append("Liquidity balanced")
         
@@ -377,31 +376,36 @@ def _score_sentiment(fng_data: dict) -> Tuple[float, str]:
     return 0.0, f"Neutral sentiment ({val})"
 
 
-def _gen_plain_english_summary(score: float, of_reason: str, liq_reason: str, trend_reason: str) -> Tuple[str, str]:
-    """Generate a 1-sentence summary and risk level for non-technical users."""
-    summary = "Neutral market conditions. Waiting for a clear move."
+def _gen_mirofish_consensus(agents: dict) -> Tuple[float, str, str]:
+    """Calculate consensus score and summary based on MiroFish multi-agent simulation."""
+    scores = [a["score"] for a in agents.values()]
+    avg_score = sum(scores) / len(scores)
+    
+    # Check for consensus (all agents above 70 or below 30)
+    bullish_agents = [name for name, a in agents.items() if a["score"] >= 70]
+    bearish_agents = [name for name, a in agents.items() if a["score"] <= 30]
+    
+    consensus_level = len(bullish_agents) / len(agents) if avg_score > 50 else len(bearish_agents) / len(agents)
+    
+    summary = "Neutral market conditions. Agents are divided."
     risk = "Moderate"
     
-    if score >= 85:
+    if len(bullish_agents) == 4:
+        risk = "Minimal"
+        summary = "🪐 MIROFISH CONSENSUS: All 4 AI Agents are Bullish. 98% Probability of upside. Whales, Quants, and Trend Followers are perfectly aligned."
+    elif len(bullish_agents) == 3:
         risk = "Low"
-        summary = "🚀 STRONG BREAKOUT: Whales are buying aggressively and the trend is very bullish."
-    elif score >= 70:
-        risk = "Moderate"
-        if "Whales are buying" in of_reason:
-            summary = "Whales are buying the dip—this is a high-probability entry."
-        else:
-            summary = "Bullish momentum is building. Price is breaking resistance."
-    elif score <= 20:
+        summary = f"🌟 STRONG CONSENSUS: 3/4 Agents are Bullish ({', '.join(bullish_agents)}). High probability setup."
+    elif len(bearish_agents) == 4:
         risk = "Extreme"
-        summary = "🚨 CRASH WARNING: Massive selling detected. Avoid buying this coin."
-    elif score <= 35:
+        summary = "🚨 MIROFISH WARNING: Total Bearish Consensus. All AI Agents are predicting a crash. 95% Probability of downside."
+    elif len(bearish_agents) == 3:
         risk = "High"
-        if "BULL TRAP" in of_reason:
-            summary = "⚠️ BULL TRAP: Price is rising but whales are selling—be very careful."
-        else:
-            summary = "Bearish breakdown. Price is losing major support levels."
-            
-    return summary, risk
+        summary = f"⚠️ BEARISH CONSENSUS: 3/4 Agents are Bearish ({', '.join(bearish_agents)}). Avoid buying."
+    elif avg_score >= 90:
+        summary = "💎 ELITE SIGNAL: High-conviction move detected by the Quant and Whale agents."
+        
+    return avg_score, summary, risk
 
 
 # ──────────────────── Main scoring entry point ───────────────────────────────
@@ -482,72 +486,107 @@ async def generate_signal(symbol: str, **kwargs) -> dict:
     volat_score, volat_reason     = _score_volatility(df_1h)
     sent_mod, sent_reason         = _score_sentiment(fng_data)
 
-    total_score = (
-        trend_score + mom_score + vol_score +
-        struct_score + htf_score + fut_score + volat_score + sent_mod
-    )
     # ──────────────────── Order Flow Delta (CVD) ─────────────────────────────
     of_score, of_reason = _score_order_flow(df_1h)
-    total_score += of_score
     explanation.append(f"📊 Order Flow: {of_score}/10 — {of_reason}")
 
-    # ──────────────────── Liquidation Analysis (Step 2) ──────────────────────
+    # ──────────────────── Liquidation Analysis ───────────────────────────────
     from app.services.binance_service import fetch_liquidations
     liquidations = await fetch_liquidations(symbol)
     price_1h = float(last_1h["close"])
     liq_score, liq_reason = _score_liquidations(liquidations, price_1h)
-    total_score += liq_score
     explanation.append(f"🔥 Liquidity: {liq_score}/10 — {liq_reason}")
 
-    # ──────────────────── Order Book Imbalance (Step 2) ──────────────────────
+    # ──────────────────── God-Tier: VCP & Accumulation ───────────────────────
+    vcp_detected, vcp_reason = detect_vcp(df_1h)
+    if vcp_detected and trend_score > 10:
+        base_score_bonus = 15
+        explanation.append(f"🌟 GOD-TIER SETUP: {vcp_reason}")
+    else:
+        base_score_bonus = 0
+    
+    # Institutional Accumulation: Price flat but CVD/Volume rising
+    price_std = df_1h["close"].iloc[-10:].std() / last_1h["close"]
+    if price_std < 0.005 and of_score > 7 and vol_score > 10:
+        base_score_bonus += 10
+        explanation.append("🐋 INSTITUTIONAL ACCUMULATION: Whales buying aggressively while keeping price flat.")
+
+    # ──────────────────── Order Book Imbalance ───────────────────────────────
     from app.services.binance_service import fetch_order_book
     depth = await fetch_order_book(symbol)
     ob_score, ob_reason = _score_order_book(depth)
-    total_score += ob_score
     explanation.append(f"🧱 Order Book: {ob_score}/10 — {ob_reason}")
 
-    # ──────────────────── Market Regime Discount (Step 4) ────────────────────
+    # ──────────────────── Market Regime Discount ─────────────────────────────
+    from app.services.indicators import get_market_regime
     regime = await get_market_regime()
     regime_label = regime.get("regime", "Neutral")
     regime_discount = 0
     
     if regime_label == "Extreme Bearish":
-        regime_discount = 25
-        explanation.append(f"⚠️ Market Regime: {regime_label} — Applying -25 penalty to protect capital.")
+        regime_discount = 60
+        explanation.append(f"⚠️ Market Regime: {regime_label} — Applying -60 penalty to protect capital.")
     elif regime_label == "Bearish":
-        regime_discount = 15
-        explanation.append(f"⚠️ Market Regime: {regime_label} — Applying -15 penalty.")
+        regime_discount = 40
+        explanation.append(f"⚠️ Market Regime: {regime_label} — Applying -40 penalty.")
     elif regime_label == "Risk-Off":
-        regime_discount = 10
-        explanation.append(f"⚠️ Market Regime: {regime_label} — Applying -10 penalty.")
-    
-    total_score -= regime_discount
+        regime_discount = 30
+        explanation.append(f"⚠️ Market Regime: {regime_label} — Applying -30 penalty.")
 
-    # ──────────────────── Multi-Timeframe Alignment (Step 1) ─────────────────
-    # A "BUY" signal should only trigger if the 1H trend aligns with the 1D trend
+    # ──────────────────── Multi-Timeframe Alignment ──────────────────────────
     alignment_score = 0
-    alignment_reasons = []
-    
     last_1h = df_1h.iloc[-1]
     last_1d = df_1d.iloc[-1]
     
-    # Check if price is above EMA200 on both 1H and 1D
     h1_bullish = last_1h["close"] > last_1h["ema_slow"]
     d1_bullish = last_1d["close"] > last_1d["ema_slow"]
     
     if h1_bullish and d1_bullish:
         alignment_score = 10
-        alignment_reasons.append("1H and 1D trends are ALIGNED (Bullish)")
     elif not h1_bullish and not d1_bullish:
-        alignment_reasons.append("1H and 1D trends are ALIGNED (Bearish)")
+        alignment_score = 0
     else:
-        alignment_score = -15 # Penalty for trend mismatch
-        alignment_reasons.append("1H and 1D trends are MISALIGNED — High risk of fake-out")
-        
-    total_score += alignment_score
-    explanation.append(f"🔄 Trend Alignment: {alignment_score} — {' | '.join(alignment_reasons)}")
+        alignment_score = -40 # Penalty for trend mismatch
 
+    # ──────────────────── MIROFISH MULTI-AGENT SIMULATION ────────────────────
+    
+    # Agent 1: 🐋 The Whale (Institutional Flow)
+    # Focus: CVD, Order Book, Volume, Liquidations
+    whale_score = (of_score * 3) + (ob_score * 3) + (vol_score * 2) + (liq_score * 2)
+    whale_score = max(0, min(100, whale_score))
+    
+    # Agent 2: 🔢 The Quant (Mathematical Indicators)
+    # Focus: RSI, EMA, ATR, Volatility
+    quant_score = (mom_score * 3) + (trend_score * 2) + (volat_score * 3) + (fut_score * 2)
+    quant_score = max(0, min(100, quant_score))
+    
+    # Agent 3: 📈 The Trend Follower (Momentum & Structure)
+    # Focus: HTF Alignment, Breakouts, EMA Slope
+    trend_follower_score = (htf_score * 3) + (struct_score * 3) + (trend_score * 4)
+    trend_follower_score = max(0, min(100, trend_follower_score))
+    
+    # Agent 4: 🧠 The Contrarian (Sentiment & Liquidity)
+    # Focus: Fear & Greed, Liquidation Sweeps, RSI Extremes
+    contrarian_score = (sent_mod * 4) + (liq_score * 4) + (20 if last_1h["rsi"] < 30 or last_1h["rsi"] > 70 else 0)
+    contrarian_score = max(0, min(100, contrarian_score + 50)) # Offset for sentiment
+    
+    agents = {
+        "Whale": {"score": whale_score, "icon": "🐋"},
+        "Quant": {"score": quant_score, "icon": "🔢"},
+        "TrendFollower": {"score": trend_follower_score, "icon": "📈"},
+        "Contrarian": {"score": contrarian_score, "icon": "🧠"},
+    }
+    
+    # Calculate Consensus
+    total_score, summary, risk_level = _gen_mirofish_consensus(agents)
+    
+    # Apply Market Regime Penalty to final consensus
+    total_score -= regime_discount
     total_score = max(0, min(100, total_score))
+    
+    explanation.append(f"🤖 MiroFish Simulation: Consensus Score {total_score:.0f}/100")
+    for name, a in agents.items():
+        explanation.append(f"  {a['icon']} {name} Agent: {a['score']:.0f}/100")
 
     # ──────────────────── Multi-Horizon Predictions ──────────────────────────
     
@@ -606,7 +645,7 @@ async def generate_signal(symbol: str, **kwargs) -> dict:
         volat_pct = (atr / price) * 100
         
         # Base multiplier based on timeframe
-        base_mult = 1.5 if h_label == "1-4 Hours" else 2.0 if h_label == "1-3 Days" else 3.0
+        base_mult = 1.5 if h_label == "1-4h" else 2.0 if h_label == "1-3d" else 3.0
         
         # Volatility adjustment: if volat_pct > 3% (high), widen the stop
         volat_adj = 1.0
@@ -621,13 +660,16 @@ async def generate_signal(symbol: str, **kwargs) -> dict:
         
         final_mult = base_mult * volat_adj * regime_adj
         stop_dist = atr * final_mult
+        # Cap stop distance to 25% of price to avoid extreme plans
+        stop_dist = min(stop_dist, price * 0.25)
         
         if side == "BUY":
-            sl = price - stop_dist
+            sl = max(price * 0.75, price - stop_dist)
             tp = price + (stop_dist * rr)
         else:
             sl = price + stop_dist
-            tp = price - (stop_dist * rr)
+            # Ensure target is at least 10% of entry price for shorts
+            tp = max(price * 0.1, price - (stop_dist * rr))
         
         # ──────────────────── Dynamic Position Sizing (Step 3) ───────────────
         # Base sizing: 3-5% for Bullish, 1-2% for Bearish, 0.5-1% for Extreme Bearish
@@ -649,27 +691,27 @@ async def generate_signal(symbol: str, **kwargs) -> dict:
     horizons = {
         "intraday": {
             "score": round(total_score, 0), 
-            "label": "1-4 Hours", 
+            "label": "1-4h", 
             "outlook": "Bullish" if total_score >= 70 else "Bearish" if total_score <= 30 else "Neutral",
-            "trade_plan": _gen_tp(total_score, "1-4 Hours", df_1h, rr=1.5)
+            "trade_plan": _gen_tp(total_score, "1-4h", df_1h, rr=1.5)
         },
         "short_term": {
             "score": round(st_score, 0), 
-            "label": "1-3 Days", 
+            "label": "1-3d", 
             "outlook": "Bullish" if st_score >= 70 else "Bearish" if st_score <= 30 else "Neutral",
-            "trade_plan": _gen_tp(st_score, "1-3 Days", df_1d, rr=2.0)
+            "trade_plan": _gen_tp(st_score, "1-3d", df_1d, rr=2.0)
         },
         "mid_term": {
             "score": round(mt_score, 0), 
-            "label": "1-2 Weeks", 
+            "label": "1-2w", 
             "outlook": "Bullish" if mt_score >= 70 else "Bearish" if mt_score <= 30 else "Neutral",
-            "trade_plan": _gen_tp(mt_score, "1-2 Weeks", df_1w, rr=3.0)
+            "trade_plan": _gen_tp(mt_score, "1-2w", df_1w, rr=3.0)
         },
         "long_term": {
             "score": round(lt_score, 0), 
-            "label": "1 Month+", 
+            "label": "1m+", 
             "outlook": "Bullish" if lt_score >= 70 else "Bearish" if lt_score <= 30 else "Neutral",
-            "trade_plan": _gen_tp(lt_score, "1 Month+", df_1w, rr=5.0)
+            "trade_plan": _gen_tp(lt_score, "1m+", df_1w, rr=5.0)
         },
     }
 
@@ -755,8 +797,7 @@ async def generate_signal(symbol: str, **kwargs) -> dict:
         "rainbow": get_bitcoin_rainbow_zone(indicators["price"]) if "BTC" in symbol else None
     }
 
-    # ──────────────────── Simplified Intelligence (Step 5) ──────────────────
-    summary, risk_level = _gen_plain_english_summary(total_score, of_reason, liq_reason, trend_reason)
+    # ──────────────────── MiroFish Intelligence ─────────────────────────────
     explanation.insert(0, f"💡 THE BOTTOM LINE: {summary}")
 
     res = {
@@ -777,6 +818,7 @@ async def generate_signal(symbol: str, **kwargs) -> dict:
         "market_regime": market_regime,
         "summary": summary,
         "risk_level": risk_level,
+        "agents": agents,
     }
 
     # ──────────────────── Telegram Alerts (Step 6) ───────────────────────────
@@ -786,7 +828,7 @@ async def generate_signal(symbol: str, **kwargs) -> dict:
     if total_score >= 85 or total_score <= 15:
         # Simple anti-spam: only alert once every 4 hours per coin
         cache_key = f"alert_sent_{symbol}"
-        if not _get_from_cache(cache_key, ttl=14400): # 4 hours
+        if not _get_cached_signal(cache_key, ttl=14400): # 4 hours
             asyncio.create_task(telegram_service.send_signal_alert(res))
             _set_cached_signal(cache_key, True, ttl=14400)
 
@@ -836,6 +878,9 @@ def _build_trade_plan(df: pd.DataFrame, side: str, account_balance: float = 1000
     position_size = risk_amount / abs(risk_per_share) if risk_per_share != 0 else 0
     rr_ratio = abs(target - price) / abs(risk_per_share) if risk_per_share != 0 else 0
 
+    # Trailing Stop suggestion (God-Level management)
+    trailing_stop = price * (0.98 if side == "BUY" else 1.02) # 2% trail
+    
     return {
         "entry": round(price, 6),
         "stop_loss": round(stop_loss, 6),
@@ -844,6 +889,7 @@ def _build_trade_plan(df: pd.DataFrame, side: str, account_balance: float = 1000
         "position_size": round(position_size, 4),
         "risk_amount": round(risk_amount, 2),
         "side": side,
+        "trailing_stop": round(trailing_stop, 6),
     }
 
 

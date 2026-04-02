@@ -74,7 +74,7 @@ export default function BuySignals() {
     }
 
     return (
-        <div className="page fade-in">
+        <div className="page">
             <div className="section-header">
                 <div>
                     <h1 className="section-title" style={{ color: 'var(--green)' }}>🔥 Active BUY Signals</h1>
@@ -161,9 +161,13 @@ export default function BuySignals() {
                                         </div>
                                     </td>
                                     <td style={{ fontWeight: 700 }}>{formatPrice(coin.price)}</td>
-                                    <td className="positive">+{coin.change_24h.toFixed(2)}%</td>
+                                    <td className={coin.change_24h >= 0 ? 'positive' : 'negative'}>
+                                        {coin.change_24h >= 0 ? '+' : ''}{coin.change_24h.toFixed(2)}%
+                                    </td>
                                     <td style={{ fontFamily: 'var(--font-mono)', color: coin.rsi < 30 ? 'var(--green)' : 'var(--text-primary)' }}>{coin.rsi}</td>
-                                    <td style={{ fontFamily: 'var(--font-mono)', color: 'var(--green)' }}>+{coin.trend_strength}%</td>
+                                    <td style={{ fontFamily: 'var(--font-mono)', color: coin.trend_strength >= 0 ? 'var(--green)' : 'var(--red)' }}>
+                                        {coin.trend_strength >= 0 ? '+' : ''}{coin.trend_strength}%
+                                    </td>
                                     <td>
                                         <div style={{ display: 'flex', gap: '4px' }}>
                                             {coin.horizons && Object.values(coin.horizons).map((h, idx) => (

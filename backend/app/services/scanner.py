@@ -52,8 +52,14 @@ class SignalScanner:
             try:
                 start_time = time.time()
                 
-                # 1. Get ALL USDT pairs from Binance
-                all_tickers = await fetch_all_tickers_24h()
+                # 1. Get ALL USDT pairs from WebSocket Stream (Google-Level Efficiency)
+                from app.services.binance_service import ws_manager
+                all_tickers = ws_manager.get_all_tickers_24h()
+                
+                # Fallback to REST if WS hasn't populated yet
+                if not all_tickers:
+                    from app.services.binance_service import fetch_all_tickers_24h
+                    all_tickers = await fetch_all_tickers_24h()
                 STABLES = {"USDC", "FDUSD", "TUSD", "USDP", "DAI", "BUSD", "EUR", "GBP", "AEUR", "ZAR"}
                 
                 usdt_pairs = []
@@ -64,11 +70,11 @@ class SignalScanner:
                     if base in STABLES: continue
                     usdt_pairs.append(t)
 
-                # Prioritize by volume
+                # Prioritize by volume and LIMIT to top 50 to avoid IP bans
                 usdt_pairs.sort(key=lambda x: float(x.get("quoteVolume", 0)), reverse=True)
-                all_symbols = [t["symbol"] for t in usdt_pairs]
+                all_symbols = [t["symbol"] for t in usdt_pairs][:50]
                 
-                logger.info(f"🔄 Robust Scan: Analyzing {len(all_symbols)} coins in the background…")
+                logger.info(f"🔄 Robust Scan: Analyzing top {len(all_symbols)} coins in the background…")
                 
                 # 2. Continuous Worker Pool (Process 5 at a time)
                 chunk_size = 5
@@ -117,8 +123,8 @@ class SignalScanner:
                     finally:
                         await db.close()
                     
-                    # Safe delay to avoid rate limits
-                    await asyncio.sleep(1.2)
+                    # Safe delay to avoid rate limits (Increased for God-Level safety)
+                    await asyncio.sleep(2.0)
 
                 self._last_run = time.time()
                 duration = self._last_run - start_time

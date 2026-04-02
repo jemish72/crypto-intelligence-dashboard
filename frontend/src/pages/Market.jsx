@@ -13,7 +13,7 @@ export default function Market() {
     const [signalFilter, setSignalFilter] = useState('BUY');
     const [buySortConfig, setBuySortConfig] = useState({ key: 'score', direction: 'desc' });
 
-    const { data, isLoading: loading, isFetching, refetch: loadData } = useQuery({
+    const { data, isLoading: loading, error, isFetching, refetch: loadData } = useQuery({
         queryKey: ['coins'],
         queryFn: getCoins,
         refetchInterval: 60000, // Refresh every minute
@@ -97,6 +97,23 @@ export default function Market() {
         );
     }
 
+    if (error) {
+        return (
+            <div className="page">
+                <div className="empty-state">
+                    <div className="empty-state-icon">❌</div>
+                    <div>Failed to scan market</div>
+                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+                        {error.message || 'The server might be busy or unreachable.'}
+                    </div>
+                    <button className="btn btn-primary" style={{ marginTop: '1.5rem' }} onClick={loadData}>
+                        Retry Scan
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
     const requestBuySort = (key) => {
         let direction = 'desc';
         if (buySortConfig.key === key && buySortConfig.direction === 'desc') {
@@ -106,7 +123,7 @@ export default function Market() {
     };
 
     return (
-        <div className="page fade-in">
+        <div className="page">
             <div className="section-header">
                 <div>
                     <h1 className="section-title">Market Explorer</h1>

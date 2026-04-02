@@ -71,7 +71,7 @@ export default function Stablecoins() {
     }
 
     return (
-        <div className="page fade-in">
+        <div className="page">
             <div className="section-header">
                 <div>
                     <h1 className="section-title">Stablecoins & Fiat</h1>

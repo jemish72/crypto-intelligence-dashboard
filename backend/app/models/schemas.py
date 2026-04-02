@@ -15,7 +15,7 @@ class TradeCreate(BaseModel):
     stop_loss: float
     target: float
     rr_ratio: float
-    position_size: float = 0
+    position_size: str = "2%"
     score: float = 0
     notes: str = ""
 
@@ -34,7 +34,7 @@ class TradeOut(BaseModel):
     stop_loss: float
     target: float
     rr_ratio: float
-    position_size: float
+    position_size: str
     score: float
     result: str
     pnl: float

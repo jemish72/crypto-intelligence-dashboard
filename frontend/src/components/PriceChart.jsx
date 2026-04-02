@@ -15,52 +15,78 @@ export default function PriceChart({ chartData, indicators }) {
     const chartRef = useRef(null);
     const containerRef = useRef(null);
 
+    const candleSeriesRef = useRef(null);
+    const ema20SeriesRef = useRef(null);
+    const ema200SeriesRef = useRef(null);
+    const volumeSeriesRef = useRef(null);
+
     useEffect(() => {
         if (!chartData || !chartData.length || !containerRef.current) return;
 
-        // Clear previous chart
-        if (chartRef.current) {
-            chartRef.current.remove();
-            chartRef.current = null;
+        if (!chartRef.current) {
+            const chart = createChart(containerRef.current, {
+                layout: {
+                    background: { type: ColorType.Solid, color: '#1a2332' },
+                    textColor: '#94a3b8',
+                    fontFamily: "'Inter', sans-serif",
+                },
+                grid: {
+                    vertLines: { color: 'rgba(71, 85, 105, 0.15)' },
+                    horzLines: { color: 'rgba(71, 85, 105, 0.15)' },
+                },
+                crosshair: {
+                    mode: 0,
+                    vertLine: { color: 'rgba(99, 102, 241, 0.4)', width: 1, style: 2 },
+                    horzLine: { color: 'rgba(99, 102, 241, 0.4)', width: 1, style: 2 },
+                },
+                rightPriceScale: {
+                    borderColor: 'rgba(71, 85, 105, 0.3)',
+                },
+                timeScale: {
+                    borderColor: 'rgba(71, 85, 105, 0.3)',
+                    timeVisible: true,
+                    secondsVisible: false,
+                },
+                width: containerRef.current.clientWidth,
+                height: 360,
+            });
+
+            candleSeriesRef.current = chart.addSeries(CandlestickSeries, {
+                upColor: '#10b981',
+                downColor: '#ef4444',
+                borderUpColor: '#10b981',
+                borderDownColor: '#ef4444',
+                wickUpColor: '#10b981',
+                wickDownColor: '#ef4444',
+            });
+
+            ema20SeriesRef.current = chart.addSeries(LineSeries, {
+                color: '#6366f1',
+                lineWidth: 2,
+                title: 'EMA20',
+            });
+
+            ema200SeriesRef.current = chart.addSeries(LineSeries, {
+                color: '#f59e0b',
+                lineWidth: 2,
+                title: 'EMA200',
+                lineStyle: 0,
+            });
+
+            volumeSeriesRef.current = chart.addSeries(HistogramSeries, {
+                priceFormat: { type: 'volume' },
+                priceScaleId: 'volume',
+            });
+
+            chart.priceScale('volume').applyOptions({
+                scaleMargins: { top: 0.85, bottom: 0 },
+            });
+
+            chartRef.current = chart;
+            chart.timeScale().fitContent();
         }
 
-        const chart = createChart(containerRef.current, {
-            layout: {
-                background: { type: ColorType.Solid, color: '#1a2332' },
-                textColor: '#94a3b8',
-                fontFamily: "'Inter', sans-serif",
-            },
-            grid: {
-                vertLines: { color: 'rgba(71, 85, 105, 0.15)' },
-                horzLines: { color: 'rgba(71, 85, 105, 0.15)' },
-            },
-            crosshair: {
-                mode: 0,
-                vertLine: { color: 'rgba(99, 102, 241, 0.4)', width: 1, style: 2 },
-                horzLine: { color: 'rgba(99, 102, 241, 0.4)', width: 1, style: 2 },
-            },
-            rightPriceScale: {
-                borderColor: 'rgba(71, 85, 105, 0.3)',
-            },
-            timeScale: {
-                borderColor: 'rgba(71, 85, 105, 0.3)',
-                timeVisible: true,
-                secondsVisible: false,
-            },
-            width: containerRef.current.clientWidth,
-            height: 360,
-        });
-
-        // ─── Candlestick series (v5 API) ───
-        const candleSeries = chart.addSeries(CandlestickSeries, {
-            upColor: '#10b981',
-            downColor: '#ef4444',
-            borderUpColor: '#10b981',
-            borderDownColor: '#ef4444',
-            wickUpColor: '#10b981',
-            wickDownColor: '#ef4444',
-        });
-
+        // Update Data
         const candlesTs = chartData.map(d => ({
             time: Math.floor(new Date(d.time).getTime() / 1000),
             open: d.open,
@@ -68,56 +94,30 @@ export default function PriceChart({ chartData, indicators }) {
             low: d.low,
             close: d.close,
         }));
-        candleSeries.setData(candlesTs);
+        candleSeriesRef.current.setData(candlesTs);
 
-        // ─── EMA20 line ───
-        const ema20Series = chart.addSeries(LineSeries, {
-            color: '#6366f1',
-            lineWidth: 2,
-            title: 'EMA20',
-        });
         const ema20Data = chartData
             .filter(d => d.ema20 != null)
             .map(d => ({
                 time: Math.floor(new Date(d.time).getTime() / 1000),
                 value: d.ema20,
             }));
-        ema20Series.setData(ema20Data);
+        ema20SeriesRef.current.setData(ema20Data);
 
-        // ─── EMA200 line ───
-        const ema200Series = chart.addSeries(LineSeries, {
-            color: '#f59e0b',
-            lineWidth: 2,
-            title: 'EMA200',
-            lineStyle: 0,
-        });
         const ema200Data = chartData
             .filter(d => d.ema200 != null)
             .map(d => ({
                 time: Math.floor(new Date(d.time).getTime() / 1000),
                 value: d.ema200,
             }));
-        ema200Series.setData(ema200Data);
-
-        // ─── Volume histogram ───
-        const volumeSeries = chart.addSeries(HistogramSeries, {
-            priceFormat: { type: 'volume' },
-            priceScaleId: 'volume',
-        });
-
-        chart.priceScale('volume').applyOptions({
-            scaleMargins: { top: 0.85, bottom: 0 },
-        });
+        ema200SeriesRef.current.setData(ema200Data);
 
         const volumeData = chartData.map(d => ({
             time: Math.floor(new Date(d.time).getTime() / 1000),
             value: d.volume,
             color: d.close >= d.open ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)',
         }));
-        volumeSeries.setData(volumeData);
-
-        chart.timeScale().fitContent();
-        chartRef.current = chart;
+        volumeSeriesRef.current.setData(volumeData);
 
         // Resize handler
         const handleResize = () => {
@@ -129,12 +129,18 @@ export default function PriceChart({ chartData, indicators }) {
 
         return () => {
             window.removeEventListener('resize', handleResize);
+        };
+    }, [chartData]);
+
+    // Cleanup on unmount
+    useEffect(() => {
+        return () => {
             if (chartRef.current) {
                 chartRef.current.remove();
                 chartRef.current = null;
             }
         };
-    }, [chartData]);
+    }, []);
 
     return (
         <div className="chart-container">

@@ -5,6 +5,7 @@ Computes EMA, RSI, ATR, volume analysis on OHLCV DataFrames.
 
 import numpy as np
 import pandas as pd
+from typing import Tuple
 
 from app.config import (
     EMA_FAST,
@@ -97,6 +98,8 @@ def compute_all_indicators(df: pd.DataFrame) -> pd.DataFrame:
 
 def is_ema_rising(df: pd.DataFrame, col: str = "ema_fast", lookback: int = 3) -> bool:
     """True if the EMA has been rising for the last `lookback` bars."""
+    if len(df) < lookback:
+        return False
     vals = df[col].iloc[-lookback:]
     if vals.isna().any():
         return False
@@ -117,3 +120,33 @@ def detect_support_level(df: pd.DataFrame, lookback: int = 20) -> float:
     if len(df) < lookback:
         return df["low"].iloc[-1]
     return df["low"].iloc[-lookback:].min()
+
+
+def detect_vcp(df: pd.DataFrame, lookback: int = 30) -> Tuple[bool, str]:
+    """
+    Detects Volatility Contraction Pattern (VCP).
+    Looks for decreasing ATR and narrowing price ranges.
+    """
+    if len(df) < lookback:
+        return False, "Insufficient data"
+    
+    recent = df.tail(lookback)
+    
+    # 1. ATR should be decreasing (volatility drying up)
+    atr_slope = recent["atr"].iloc[-10:].diff().mean()
+    vol_drying_up = atr_slope < 0
+    
+    # 2. Price range narrowing (High - Low)
+    ranges = recent["high"] - recent["low"]
+    range_slope = ranges.iloc[-10:].diff().mean()
+    range_narrowing = range_slope < 0
+    
+    # 3. Tightness check: last 5 bars range vs average range
+    avg_range = ranges.mean()
+    last_5_avg_range = ranges.iloc[-5:].mean()
+    is_tight = last_5_avg_range < (avg_range * 0.7)
+    
+    if vol_drying_up and range_narrowing and is_tight:
+        return True, f"VCP Detected: Volatility drying up (Tightness: {last_5_avg_range/avg_range:.1f}x)"
+    
+    return False, "No contraction"

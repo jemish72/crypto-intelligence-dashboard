@@ -99,6 +99,14 @@ export default function Sidebar({ collapsed, setCollapsed }) {
                     <span className="nav-link-icon">📈</span>
                     {!collapsed && <span className="nav-link-text">Performance</span>}
                 </NavLink>
+                <NavLink
+                    to="/backtest"
+                    className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                    title={collapsed ? "Backtester" : ""}
+                >
+                    <span className="nav-link-icon">🧪</span>
+                    {!collapsed && <span className="nav-link-text">Backtester</span>}
+                </NavLink>
             </nav>
 
             {!collapsed && (

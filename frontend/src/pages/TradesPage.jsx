@@ -1,5 +1,88 @@
 import React, { useState, useEffect } from 'react';
 import { getTrades, updateTrade, getPerformance } from '../services/api';
+import useWebSocket from '../hooks/useWebSocket';
+
+function LiveTradeRow({ trade }) {
+    const { price: livePrice } = useWebSocket(trade.symbol);
+    const isBuy = trade.side === 'BUY';
+    const entry = trade.entry_price;
+    const target = trade.target;
+    const stop = trade.stop_loss;
+
+    let pnlPct = 0;
+    if (livePrice && entry) {
+        pnlPct = isBuy
+            ? ((livePrice - entry) / entry) * 100
+            : ((entry - livePrice) / entry) * 100;
+    }
+
+    // Calculate progress towards target or stop
+    let progress = 0;
+    if (livePrice && entry && target && stop) {
+        if (isBuy) {
+            if (livePrice >= entry) {
+                // Progress towards target
+                progress = Math.min(100, ((livePrice - entry) / (target - entry)) * 100);
+            } else {
+                // Progress towards stop (negative)
+                progress = Math.max(-100, ((livePrice - entry) / (entry - stop)) * 100);
+            }
+        } else {
+            if (livePrice <= entry) {
+                // Progress towards target
+                progress = Math.min(100, ((entry - livePrice) / (entry - target)) * 100);
+            } else {
+                // Progress towards stop (negative)
+                progress = Math.max(-100, ((entry - livePrice) / (stop - entry)) * 100);
+            }
+        }
+    }
+
+    return (
+        <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>LIVE PRICE</div>
+                    <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--text-primary)' }}>
+                        ${livePrice?.toLocaleString(undefined, { maximumFractionDigits: 6 }) || '---'}
+                    </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>UNREALIZED P&L</div>
+                    <div style={{
+                        fontFamily: 'var(--font-mono)',
+                        fontWeight: 900,
+                        fontSize: '1rem',
+                        color: pnlPct >= 0 ? 'var(--green)' : 'var(--red)'
+                    }}>
+                        {pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(2)}%
+                    </div>
+                </div>
+            </div>
+
+            {/* Progress Bar */}
+            <div style={{ height: '6px', background: 'var(--bg-tertiary)', borderRadius: '3px', overflow: 'hidden', position: 'relative', marginBottom: '0.25rem' }}>
+                <div style={{
+                    position: 'absolute',
+                    left: '50%',
+                    top: 0,
+                    bottom: 0,
+                    width: `${Math.abs(progress) / 2}%`,
+                    background: progress >= 0 ? 'var(--green)' : 'var(--red)',
+                    transform: progress >= 0 ? 'none' : 'translateX(-100%)',
+                    transition: 'all 0.3s ease'
+                }} />
+                <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: '2px', background: 'var(--text-muted)', transform: 'translateX(-50%)' }} />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                <span>STOP</span>
+                <span>ENTRY</span>
+                <span>TARGET</span>
+            </div>
+        </div>
+    );
+}
+
 
 /**
  * Trade journal + performance stats page.
@@ -78,7 +161,7 @@ export default function TradesPage() {
             </div>
 
             {/* Tabs */}
-            <div className="tabs fade-in">
+            <div className="tabs">
                 <button className={`tab ${tab === 'journal' ? 'active' : ''}`} onClick={() => setTab('journal')}>
                     📋 Journal
                 </button>
@@ -226,14 +309,17 @@ export default function TradesPage() {
                                     </div>
 
                                     {trade.result === 'OPEN' && (
-                                        <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                                            <button className="btn btn-success btn-sm" onClick={() => handleClose(trade.id, 'WIN')}>
-                                                ✅ Win
-                                            </button>
-                                            <button className="btn btn-danger btn-sm" onClick={() => handleClose(trade.id, 'LOSS')}>
-                                                ❌ Loss
-                                            </button>
-                                        </div>
+                                        <>
+                                            <LiveTradeRow trade={trade} />
+                                            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
+                                                <button className="btn btn-success btn-sm" onClick={() => handleClose(trade.id, 'WIN')}>
+                                                    ✅ Win
+                                                </button>
+                                                <button className="btn btn-danger btn-sm" onClick={() => handleClose(trade.id, 'LOSS')}>
+                                                    ❌ Loss
+                                                </button>
+                                            </div>
+                                        </>
                                     )}
                                 </div>
                             ))}

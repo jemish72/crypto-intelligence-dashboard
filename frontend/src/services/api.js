@@ -2,19 +2,34 @@
  * API service — all backend calls go through here.
  */
 
-const API_BASE = 'http://localhost:8000/api';
-const WS_BASE  = 'ws://localhost:8000';
+const API_BASE = 'http://127.0.0.1:8000/api';
+const WS_BASE  = 'ws://127.0.0.1:8000';
 
 async function fetchJSON(url, options = {}) {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || 'API error');
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000); // 15s timeout
+
+  try {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      ...options,
+    });
+    clearTimeout(timeoutId);
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      const errorMsg = typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail);
+      throw new Error(errorMsg || `API Error (${res.status})`);
+    }
+    return res.json();
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (err.name === 'AbortError') {
+      throw new Error('Request timed out. The server might be busy.');
+    }
+    throw err;
   }
-  return res.json();
 }
 
 // ──────────── Signals / Analysis ────────────

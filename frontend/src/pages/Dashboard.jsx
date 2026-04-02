@@ -4,6 +4,66 @@ import { useQuery } from '@tanstack/react-query';
 import { getCoins, getTopSignals, getMarketStatus, getWhaleFeed } from '../services/api';
 import useMultiWebSocket from '../hooks/useMultiWebSocket';
 
+const CoinCard = React.memo(({ coin, index, formatPrice, formatVolume }) => (
+    <Link
+        to={`/coin/${coin.symbol}`}
+        className="coin-card"
+        style={{ position: 'relative' }}
+    >
+        <div style={{ position: 'absolute', top: '4px', left: '6px', fontSize: '0.6rem', color: 'var(--text-muted)', fontWeight: 700, opacity: 0.5 }}>
+            #{index + 1}
+        </div>
+        <div className="coin-card-top" style={{ marginTop: '0.2rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <img
+                    src={`https://raw.githubusercontent.com/spothq/cryptocurrency-icons/master/128/color/${coin.symbol.replace('USDT', '').toLowerCase()}.png`}
+                    alt=""
+                    style={{ width: '18px', height: '18px' }}
+                    onError={(e) => { e.target.src = 'https://raw.githubusercontent.com/spothq/cryptocurrency-icons/master/128/color/generic.png'; }}
+                />
+                <span className="coin-symbol">{coin.symbol.replace('USDT', '')}</span>
+                <div style={{ display: 'flex', gap: '2px' }}>
+                    {coin.horizons && Object.values(coin.horizons).map((h, idx) => (
+                        <div
+                            key={idx}
+                            title={`${h.label}: ${h.outlook}`}
+                            style={{
+                                width: '6px',
+                                height: '6px',
+                                borderRadius: '50%',
+                                background: h.outlook === 'Bullish' ? 'var(--green)' : h.outlook === 'Bearish' ? 'var(--red)' : 'var(--text-muted)'
+                            }}
+                        />
+                    ))}
+                </div>
+                <div style={{ display: 'flex', gap: '3px', marginLeft: '2px' }}>
+                    {coin.large_trades?.length > 0 && (
+                        <span title="Whale Activity Detected" style={{ fontSize: '0.7rem' }}>🐋</span>
+                    )}
+                    {coin.latest_news?.some(n => n.sentiment === 'Bullish') && (
+                        <span title="Bullish News Detected" style={{ fontSize: '0.7rem' }}>📰</span>
+                    )}
+                </div>
+            </div>
+            <span className={`coin-change ${coin.change_24h >= 0 ? 'positive' : 'negative'}`}>
+                {coin.change_24h >= 0 ? '+' : ''}{coin.change_24h?.toFixed(2)}%
+            </span>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <div className="coin-price">{formatPrice(coin.price)}</div>
+            <div className={`signal-badge ${coin.signal_type?.toLowerCase()}`} style={{ fontSize: '0.65rem', padding: '0.1rem 0.4rem' }}>
+                {coin.signal_type}
+            </div>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem' }}>
+            <div className="coin-volume">Vol: {formatVolume(coin.volume_24h)}</div>
+            <span className={`score-badge ${coin.score >= 70 ? 'high' : coin.score >= 50 ? 'medium' : 'low'}`} style={{ fontSize: '0.7rem' }}>
+                {coin.score}
+            </span>
+        </div>
+    </Link>
+));
+
 /**
  * Dashboard — coin list + top signals + market regime overview.
  */
@@ -13,21 +73,21 @@ export default function Dashboard() {
     const [viewMode, setViewMode] = useState('grid'); // 'grid' or 'list'
 
     // Fetch all coins
-    const { data: coinsData, isLoading: coinsLoading, refetch: refetchCoins } = useQuery({
+    const { data: coinsData, isLoading: coinsLoading, error: coinsError, refetch: refetchCoins } = useQuery({
         queryKey: ['coins'],
         queryFn: getCoins,
         refetchInterval: 60000, // Refresh every minute
     });
 
     // Fetch top signals
-    const { data: signalsData, isLoading: signalsLoading, refetch: refetchSignals } = useQuery({
+    const { data: signalsData, isLoading: signalsLoading, error: signalsError, refetch: refetchSignals } = useQuery({
         queryKey: ['topSignals'],
         queryFn: () => getTopSignals(5),
         refetchInterval: 30000, // Refresh every 30s
     });
 
     // Fetch market regime
-    const { data: regime, isLoading: regimeLoading, refetch: refetchRegime } = useQuery({
+    const { data: regime, isLoading: regimeLoading, error: regimeError, refetch: refetchRegime } = useQuery({
         queryKey: ['marketRegime'],
         queryFn: getMarketStatus,
         refetchInterval: 300000, // Refresh every 5m
@@ -43,6 +103,7 @@ export default function Dashboard() {
     const rawCoins = coinsData?.coins || [];
     const topSignals = signalsData?.top_signals || [];
     const loading = coinsLoading || signalsLoading || regimeLoading;
+    const error = coinsError || signalsError || regimeError;
 
     // Get symbols for live prices (top 30 by volume)
     const topSymbols = useMemo(() =>
@@ -94,13 +155,30 @@ export default function Dashboard() {
         );
     }
 
+    if (error) {
+        return (
+            <div className="page">
+                <div className="empty-state">
+                    <div className="empty-state-icon">❌</div>
+                    <div>Failed to load market data</div>
+                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+                        {error.message || 'The server might be busy or unreachable.'}
+                    </div>
+                    <button className="btn btn-primary" style={{ marginTop: '1.5rem' }} onClick={loadData}>
+                        Retry Connection
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
     const isRiskOn = regime?.regime?.includes('On');
 
     return (
         <div className="page" style={{ maxWidth: '100%', overflowX: 'hidden', boxSizing: 'border-box' }}>
             {/* Hero section */}
             <div className="fade-in" style={{ marginBottom: '2rem' }}>
-                <h1 style={{ fontSize: '1.8rem', fontWeight: 800, letterSpacing: '-0.03em', marginBottom: '0.35rem' }}>
+                <h1 className="text-gradient" style={{ fontSize: '2.5rem', fontWeight: 900, letterSpacing: '-0.04em', marginBottom: '0.35rem' }}>
                     Crypto Intelligence
                 </h1>
                 <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
@@ -116,18 +194,22 @@ export default function Dashboard() {
                 marginBottom: '2rem',
                 maxWidth: '100%',
                 boxSizing: 'border-box'
-            }} className="fade-in fade-in-delay-1">
+            }} className="fade-in-delay-1">
                 {/* Market Regime */}
-                <div className="card">
+                <div className="card glass-card neon-glow-purple">
                     <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         Market Regime
                         <span className="tooltip-trigger" data-tooltip="The 'Traffic Light' for the entire market. 🟢 Risk-On: BTC is in an uptrend; safe to buy. 🔴 Risk-Off: BTC is in a downtrend; be very cautious even with buy signals.">ℹ️</span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.5rem' }}>
-                        <span style={{ fontSize: '2rem' }}>{isRiskOn ? '🟢' : '🔴'}</span>
+                        <span style={{ fontSize: '2.5rem' }} className="animate-float">{isRiskOn ? '🟢' : regime?.regime === 'Unknown' ? '⏳' : '🔴'}</span>
                         <div>
-                            <div style={{ fontSize: '1.2rem', fontWeight: 700, color: isRiskOn ? 'var(--green)' : 'var(--red)' }}>{regime?.regime || 'Loading…'}</div>
-                            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>BTC 4H vs EMA200</div>
+                            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: isRiskOn ? 'var(--green)' : regime?.regime === 'Unknown' ? 'var(--text-muted)' : 'var(--red)' }}>
+                                {regime?.regime || 'Loading…'}
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                                {regime?.regime === 'Unknown' ? 'Binance Rate Limit (Wait 5m)' : 'BTC 4H vs EMA200'}
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -181,7 +263,7 @@ export default function Dashboard() {
             </div>
 
             {/* 🐋 Global Whale Ticker */}
-            <div className="fade-in fade-in-delay-1" style={{ marginBottom: '2rem' }}>
+            <div className="fade-in-delay-1" style={{ marginBottom: '2rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.75rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                         🐋 LIVE WHALE FEED
@@ -249,7 +331,7 @@ export default function Dashboard() {
             </div>
 
             {/* Main Content Area (Full Width) */}
-            <div className="fade-in fade-in-delay-2">
+            <div className="fade-in-delay-2">
                 {/* Top signals */}
                 {topSignals.length > 0 && (
                     <div style={{ marginBottom: '2.5rem' }}>
@@ -273,8 +355,7 @@ export default function Dashboard() {
                                 <Link
                                     key={sig.symbol}
                                     to={`/coin/${sig.symbol}`}
-                                    className={`coin-card fade-in ${sig.scan_type === 'QUICK' ? 'quick-scan' : 'deep-scan'}`}
-                                    style={{ animationDelay: `${i * 0.1}s` }}
+                                    className={`coin-card ${sig.scan_type === 'QUICK' ? 'quick-scan' : 'deep-scan'}`}
                                 >
                                     <div className="coin-card-top">
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
@@ -335,7 +416,7 @@ export default function Dashboard() {
             </div>
 
             {/* All coins */}
-            <div className="fade-in fade-in-delay-3">
+            <div className="fade-in-delay-3">
                 <div className="section-header">
                     <div>
                         <h2 className="section-title">📊 Market Overview</h2>
@@ -408,66 +489,13 @@ export default function Dashboard() {
                         boxSizing: 'border-box'
                     }}>
                         {sortedCoins.slice(0, 30).map((coin, i) => (
-                            <Link
+                            <CoinCard
                                 key={coin.symbol}
-                                to={`/coin/${coin.symbol}`}
-                                className="coin-card fade-in"
-                                style={{ animationDelay: `${i * 0.05}s`, position: 'relative' }}
-                            >
-                                {/* Rank Number */}
-                                <div style={{ position: 'absolute', top: '4px', left: '6px', fontSize: '0.6rem', color: 'var(--text-muted)', fontWeight: 700, opacity: 0.5 }}>
-                                    #{i + 1}
-                                </div>
-                                <div className="coin-card-top" style={{ marginTop: '0.2rem' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                                        <img
-                                            src={`https://raw.githubusercontent.com/spothq/cryptocurrency-icons/master/128/color/${coin.symbol.replace('USDT', '').toLowerCase()}.png`}
-                                            alt=""
-                                            style={{ width: '18px', height: '18px' }}
-                                            onError={(e) => { e.target.src = 'https://raw.githubusercontent.com/spothq/cryptocurrency-icons/master/128/color/generic.png'; }}
-                                        />
-                                        <span className="coin-symbol">{coin.symbol.replace('USDT', '')}</span>
-                                        <div style={{ display: 'flex', gap: '2px' }}>
-                                            {coin.horizons && Object.values(coin.horizons).map((h, idx) => (
-                                                <div
-                                                    key={idx}
-                                                    title={`${h.label}: ${h.outlook}`}
-                                                    style={{
-                                                        width: '5px',
-                                                        height: '5px',
-                                                        borderRadius: '50%',
-                                                        background: h.outlook === 'Bullish' ? 'var(--green)' : h.outlook === 'Bearish' ? 'var(--red)' : 'var(--text-muted)'
-                                                    }}
-                                                />
-                                            ))}
-                                        </div>
-                                        {/* Whale & News Indicators */}
-                                        <div style={{ display: 'flex', gap: '3px', marginLeft: '2px' }}>
-                                            {coin.large_trades?.length > 0 && (
-                                                <span title="Whale Activity Detected" style={{ fontSize: '0.7rem' }}>🐋</span>
-                                            )}
-                                            {coin.latest_news?.some(n => n.sentiment === 'Bullish') && (
-                                                <span title="Bullish News Detected" style={{ fontSize: '0.7rem' }}>📰</span>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <span className={`coin-change ${coin.change_24h >= 0 ? 'positive' : 'negative'}`}>
-                                        {coin.change_24h >= 0 ? '+' : ''}{coin.change_24h?.toFixed(2)}%
-                                    </span>
-                                </div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                                    <div className="coin-price">{formatPrice(coin.price)}</div>
-                                    <div className={`signal-badge ${coin.signal_type?.toLowerCase()}`} style={{ fontSize: '0.65rem', padding: '0.1rem 0.4rem' }}>
-                                        {coin.signal_type}
-                                    </div>
-                                </div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem' }}>
-                                    <div className="coin-volume">Vol: {formatVolume(coin.volume_24h)}</div>
-                                    <span className={`score-badge ${coin.score >= 70 ? 'high' : coin.score >= 50 ? 'medium' : 'low'}`} style={{ fontSize: '0.7rem' }}>
-                                        {coin.score}
-                                    </span>
-                                </div>
-                            </Link>
+                                coin={coin}
+                                index={i}
+                                formatPrice={formatPrice}
+                                formatVolume={formatVolume}
+                            />
                         ))}
                     </div>
                 ) : (

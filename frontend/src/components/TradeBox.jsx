@@ -3,7 +3,7 @@ import React from 'react';
 /**
  * Trade plan display — entry, stop, target, RR, position size.
  */
-export default function TradeBox({ tradePlan, onSave }) {
+export default function TradeBox({ tradePlan, onSave, isSaving, isSaved }) {
     if (!tradePlan) {
         return (
             <div className="trade-box">
@@ -108,13 +108,30 @@ export default function TradeBox({ tradePlan, onSave }) {
             </div>
 
             {onSave && (
-                <button
-                    className={`btn ${isBuy ? 'btn-success' : 'btn-danger'}`}
-                    style={{ width: '100%', marginTop: '1rem' }}
-                    onClick={onSave}
-                >
-                    📋 Save to Journal
-                </button>
+                <div style={{ marginTop: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    <button
+                        className={`btn ${isBuy ? 'btn-success' : 'btn-danger'} ${isSaving ? 'loading' : ''}`}
+                        style={{ width: '100%' }}
+                        onClick={onSave}
+                        disabled={isSaving || isSaved}
+                    >
+                        {isSaving ? 'Saving...' : isSaved ? 'Saved! ✅' : '📋 Save to Journal'}
+                    </button>
+                    {isSaved && (
+                        <a
+                            href="/trades"
+                            style={{
+                                fontSize: '0.75rem',
+                                color: 'var(--accent-hover)',
+                                textAlign: 'center',
+                                textDecoration: 'none',
+                                fontWeight: 600
+                            }}
+                        >
+                            View in Journal →
+                        </a>
+                    )}
+                </div>
             )}
         </div>
     );

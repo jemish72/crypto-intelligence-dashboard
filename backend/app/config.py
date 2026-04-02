@@ -20,20 +20,20 @@ EMA_SLOW   = 200
 RSI_PERIOD = 14
 ATR_PERIOD = 14
 VOLUME_AVG_PERIOD = 20
-VOLUME_SPIKE_THRESHOLD = 1.5
+VOLUME_SPIKE_THRESHOLD = 2.5  # Increased for God-Tier conviction
 
 # ──────────────────── Scoring weights (total = 100) ──────────────────────────
 SCORE_WEIGHTS = {
-    "trend":      15,
+    "trend":      10,
     "momentum":   10,
-    "volume":     15,
-    "structure":  20,  # Increased for breakouts
-    "htf":        20,  # Increased for big margin alignment
-    "futures":    10,
-    "volatility": 10,
+    "volume":     20,  # Increased for whale conviction
+    "structure":  20,
+    "htf":        30,  # Increased for absolute alignment
+    "futures":    5,
+    "volatility": 5,
 }
 
-SIGNAL_THRESHOLD = 70  # minimum score to generate a signal
+SIGNAL_THRESHOLD = 90  # minimum score to generate a "God-Tier" signal
 
 # ──────────────────── Risk management ────────────────────────────────────────
 RISK_PER_TRADE     = 0.02   # 2 %

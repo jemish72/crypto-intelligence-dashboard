@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS trades (
     stop_loss   REAL    NOT NULL,
     target      REAL    NOT NULL,
     rr_ratio    REAL    NOT NULL,
-    position_size REAL  NOT NULL DEFAULT 0,
+    position_size TEXT  NOT NULL DEFAULT '2%',
     score       REAL    DEFAULT 0,
     result      TEXT    DEFAULT 'OPEN',       -- OPEN | WIN | LOSS
     pnl         REAL    DEFAULT 0,

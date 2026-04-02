@@ -240,12 +240,17 @@ class BinanceWSManager:
         self._latest: Dict[str, dict] = {}      # symbol -> latest tick
         self._subscribers: Dict[str, List] = {}  # symbol -> list of queues
         self._global_task: Optional[asyncio.Task] = None
+        self._all_tickers_24h: List[dict] = []   # Cache for all 24h stats
 
     async def start_global_listener(self, symbols: List[str]):
-        """Start individual listeners for a list of symbols."""
+        """Start individual listeners + the global ticker stream."""
+        # Start global ticker stream (All symbols 24h stats)
+        if not self._global_task:
+            self._global_task = asyncio.create_task(self._stream_all_tickers())
+            
         for symbol in symbols:
             self.subscribe(symbol)
-        logger.info(f"Individual Price WebSockets started for {len(symbols)} coins.")
+        logger.info(f"Global Ticker Stream + Individual Price WebSockets started.")
 
     def get_price(self, symbol: str) -> Optional[float]:
         """Get the latest live price for a symbol."""
@@ -309,6 +314,36 @@ class BinanceWSManager:
                     break
                 logger.warning(f"WS error {symbol}: {e}, reconnecting in 5s …")
                 await asyncio.sleep(5)
+
+    async def _stream_all_tickers(self):
+        """Connect to Binance global 24h ticker stream (!ticker@arr)."""
+        import websockets
+        url = f"{BINANCE_WS_BASE}/!ticker@arr"
+        while True:
+            try:
+                async with websockets.connect(url, ping_interval=20, ping_timeout=20) as ws:
+                    logger.info("🚀 Global Ticker WebSocket connected")
+                    async for msg in ws:
+                        data = json.loads(msg)
+                        # Transform to match REST ticker format
+                        transformed = []
+                        for t in data:
+                            transformed.append({
+                                "symbol": t.get("s"),
+                                "lastPrice": t.get("c"),
+                                "priceChangePercent": t.get("P"),
+                                "quoteVolume": t.get("q"),
+                                "highPrice": t.get("h"),
+                                "lowPrice": t.get("l"),
+                            })
+                        self._all_tickers_24h = transformed
+            except Exception as e:
+                logger.warning(f"Global Ticker WS error: {e}, reconnecting in 10s …")
+                await asyncio.sleep(10)
+
+    def get_all_tickers_24h(self) -> List[dict]:
+        """Get the latest 24h stats from the global WS stream."""
+        return self._all_tickers_24h
 
     async def shutdown(self):
         for task in self._connections.values():

@@ -13,6 +13,8 @@ from app.database import init_db
 from app.routers import signals, trades, websocket, backtest
 from app.services.scanner import scanner
 from app.services.binance_service import ws_manager
+from app.services import signal_engine
+import os
 
 logging.basicConfig(
     level=logging.INFO,
@@ -30,6 +32,8 @@ app = FastAPI(
 @app.on_event("startup")
 async def startup_event():
     """Startup: init DB."""
+    import sys
+    logger.info(f"SYS PATH: {sys.path}")
     logger.info("🚀 Starting Crypto Intelligence Dashboard …")
     await init_db()
     await scanner.start()
@@ -70,6 +74,10 @@ async def get_whale_feed():
     from app.services.whale_service import whale_service
     feed = await whale_service.get_global_whale_feed(limit=20)
     return {"feed": feed}
+
+@app.get("/debug/path")
+async def debug_path():
+    return {"path": signal_engine.__file__}
 
 
 @app.get("/")

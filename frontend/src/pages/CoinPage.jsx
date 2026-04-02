@@ -10,15 +10,43 @@ import TradeBox from '../components/TradeBox';
 import NotesPanel from '../components/NotesPanel';
 import SentimentPanel from '../components/SentimentPanel';
 
+const LivePrice = React.memo(({ symbol, initialPrice }) => {
+    const { price: livePrice } = useWebSocket(symbol);
+    const displayPrice = livePrice || initialPrice || 0;
+    return (
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: '1.8rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+            ${displayPrice?.toLocaleString(undefined, { maximumFractionDigits: 6 })}
+            {livePrice !== null && <span className="live-dot" style={{ marginLeft: '0.75rem', verticalAlign: 'middle' }} title="Live price" />}
+        </span>
+    );
+});
+
 /**
  * Full coin analysis page — signal, chart, trade plan, futures, explanation, notes.
  */
 export default function CoinPage() {
     const { symbol } = useParams();
     const queryClient = useQueryClient();
-    const [selectedHorizon, setSelectedHorizon] = useState('intraday');
+    const horizonMap = {
+        '1-4h': 'intraday',
+        '1-3d': 'short_term',
+        '1-2w': 'mid_term',
+        '1m+': 'long_term'
+    };
 
-    const { price: livePrice } = useWebSocket(symbol);
+    const reverseHorizonMap = {
+        'intraday': '1-4h',
+        'short_term': '1-3d',
+        'mid_term': '1-2w',
+        'long_term': '1m+'
+    };
+
+    const [selectedHorizon, setSelectedHorizon] = useState(() => {
+        const saved = localStorage.getItem('market_horizon');
+        return horizonMap[saved] || 'intraday';
+    });
+    const [savedHorizons, setSavedHorizons] = useState({}); // { horizonKey: true }
+
 
     // Fetch signal analysis
     const { data: analysis, isLoading: analysisLoading, error: analysisError, refetch: loadAnalysis } = useQuery({
@@ -39,8 +67,15 @@ export default function CoinPage() {
 
     const { mutate: saveTradeMutation, isLoading: saving } = useMutation({
         mutationFn: saveTrade,
-        onSuccess: () => {
-            alert('Trade saved to journal! ✅');
+        onSuccess: (data, variables) => {
+            // Mark this specific horizon as saved
+            setSavedHorizons(prev => ({ ...prev, [selectedHorizon]: true }));
+
+            // Clear the "Saved" state after 3 seconds
+            setTimeout(() => {
+                setSavedHorizons(prev => ({ ...prev, [selectedHorizon]: false }));
+            }, 3000);
+
             // Invalidate trades query to refresh the list if needed
             queryClient.invalidateQueries(['trades']);
         },
@@ -53,7 +88,7 @@ export default function CoinPage() {
 
     // Reset ref when symbol changes
     React.useEffect(() => {
-        initialSelectionMade.useRef = false;
+        initialSelectionMade.current = false;
     }, [symbol]);
 
     // Auto-select the best horizon (one with an active signal) only once per symbol
@@ -68,8 +103,9 @@ export default function CoinPage() {
         }
     }, [analysis, symbol]);
 
-    const handleSaveTrade = () => {
-        const tp = analysis?.horizons?.[selectedHorizon]?.trade_plan;
+    const handleSaveTrade = (horizonKey) => {
+        const targetKey = horizonKey || selectedHorizon;
+        const tp = analysis?.horizons?.[targetKey]?.trade_plan;
         if (!tp) return;
 
         saveTradeMutation({
@@ -79,9 +115,9 @@ export default function CoinPage() {
             stop_loss: tp.stop_loss,
             target: tp.target,
             rr_ratio: tp.rr_ratio,
-            position_size: tp.position_size,
-            score: analysis.horizons[selectedHorizon].score,
-            notes: `Horizon: ${tp.horizon}. Score: ${analysis.horizons[selectedHorizon].score}`,
+            position_size: tp.position_size, // Now a string, backend updated to handle it
+            score: analysis.horizons[targetKey].score,
+            notes: `Horizon: ${tp.horizon}. Score: ${analysis.horizons[targetKey].score}`,
         });
     };
 
@@ -94,6 +130,7 @@ export default function CoinPage() {
 
     const scrollToPlan = (key) => {
         setSelectedHorizon(key);
+        localStorage.setItem('market_horizon', reverseHorizonMap[key]);
         planRefs[key]?.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
 
@@ -124,29 +161,28 @@ export default function CoinPage() {
 
     const a = analysis?.symbol === symbol ? analysis : null;
     const ind = a?.indicators || {};
-    const displayPrice = livePrice || ind.price || 0;
 
     return (
         <div className="page" key={symbol}>
             {/* Header */}
-            <div className="coin-page-header fade-in">
+            <div className="coin-page-header">
                 <img
                     src={`https://raw.githubusercontent.com/spothq/cryptocurrency-icons/master/128/color/${symbol?.replace('USDT', '').toLowerCase()}.png`}
                     alt=""
-                    style={{ width: '48px', height: '48px', borderRadius: '50%' }}
+                    style={{ width: '64px', height: '64px', borderRadius: '50%' }}
+                    className="animate-float"
                     onError={(e) => { e.target.src = 'https://raw.githubusercontent.com/spothq/cryptocurrency-icons/master/128/color/generic.png'; }}
                 />
-                <div>
-                    <h1 className="coin-page-name">{symbol?.replace('USDT', '')} / USDT</h1>
-                    <div className="coin-page-meta">
-                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: '1.3rem', fontWeight: 700 }}>
-                            ${displayPrice?.toLocaleString(undefined, { maximumFractionDigits: 6 })}
+                <div style={{ flex: 1 }}>
+                    <h1 className="text-gradient" style={{ fontSize: '3.5rem', fontWeight: 900, letterSpacing: '-0.05em', margin: 0 }}>
+                        {symbol?.replace('USDT', '')}
+                    </h1>
+                    <div className="coin-page-meta" style={{ gap: '1.5rem', marginTop: '0.5rem' }}>
+                        <LivePrice symbol={symbol} initialPrice={ind.price} />
+                        <span className={`signal-badge ${a?.signal_type?.toLowerCase()} neon-glow-${a?.signal_type === 'BUY' ? 'green' : 'red'}`} style={{ fontSize: '1.1rem', padding: '0.5rem 1.5rem' }}>
+                            {a?.score >= 95 ? '🌟 GOD-TIER' : a?.score >= 90 ? '💎 ELITE' : a?.signal_type}
                         </span>
-                        {livePrice !== null && <span className="live-dot" title="Live price" />}
-                        <span className={`signal-badge ${a?.signal_type?.toLowerCase()}`}>
-                            {a?.signal_type}
-                        </span>
-                        <span className={`score-badge ${a?.score >= 70 ? 'high' : a?.score >= 50 ? 'medium' : 'low'}`}>
+                        <span className={`score-badge ${a?.score >= 70 ? 'high' : a?.score >= 50 ? 'medium' : 'low'}`} style={{ fontSize: '1.1rem', padding: '0.5rem 1.2rem' }}>
                             Score: {a?.score}
                         </span>
                         <span style={{
@@ -169,7 +205,7 @@ export default function CoinPage() {
 
             {/* Multi-Horizon Predictions */}
             {a?.horizons && (
-                <div className="card fade-in" style={{ marginBottom: '1.5rem', padding: '1rem' }}>
+                <div className="card" style={{ marginBottom: '1.5rem', padding: '1rem' }}>
                     <div className="card-title" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         🎯 Prediction Horizons
                         <span className="tooltip-trigger" data-tooltip="AI-driven outlook for different investment timeframes.">ℹ️</span>
@@ -235,7 +271,7 @@ export default function CoinPage() {
                 <div className="analysis-main">
                     {/* Alerts */}
                     {a?.alerts?.length > 0 && (
-                        <div className="alerts-container fade-in">
+                        <div className="alerts-container">
                             {a.alerts.map((alert, i) => (
                                 <div key={i} className={`alert-item ${alert.includes('🟢') || alert.includes('🚀') || alert.includes('🔔') ? 'bullish' :
                                     alert.includes('🔴') || alert.includes('⚠️') ? 'bearish' : 'info'
@@ -247,12 +283,12 @@ export default function CoinPage() {
                     )}
 
                     {/* Chart */}
-                    <div className="fade-in fade-in-delay-1">
+                    <div>
                         <PriceChart chartData={a?.chart_data} indicators={ind} />
                     </div>
 
                     {/* RSI sub-chart */}
-                    <div className="card fade-in fade-in-delay-2">
+                    <div className="card">
                         <div className="card-title" style={{ marginBottom: '0.75rem' }}>RSI Indicator</div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
                             <div>
@@ -305,7 +341,7 @@ export default function CoinPage() {
                     </div>
 
                     {/* Indicators grid */}
-                    <div className="card fade-in fade-in-delay-3">
+                    <div className="card">
                         <div className="card-title" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                             Technical Indicators
                             <span className="tooltip-trigger" data-tooltip="Core technical metrics used for signal scoring.">ℹ️</span>
@@ -381,7 +417,7 @@ export default function CoinPage() {
                     </div>
 
                     {/* Explanation panel */}
-                    <div className="card fade-in fade-in-delay-4">
+                    <div className="card-delay-4">
                         <div className="card-title" style={{ marginBottom: '1rem' }}>🧠 Signal Intelligence</div>
 
                         {/* 💡 Plain English Summary */}
@@ -438,7 +474,7 @@ export default function CoinPage() {
 
                     {/* Futures panel */}
                     {a?.futures_data && (
-                        <div className="card fade-in">
+                        <div className="card">
                             <div className="card-title" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                 📡 Futures Data
                                 <span className="tooltip-trigger" data-tooltip="Market bias based on open interest and funding rates.">ℹ️</span>
@@ -478,7 +514,7 @@ export default function CoinPage() {
                     <SentimentPanel sentimentData={a?.sentiment_data} symbol={symbol} />
 
                     {/* Notes */}
-                    <div className="fade-in">
+                    <div>
                         <NotesPanel
                             symbol={symbol}
                             notes={notes.filter(n => n.symbol === symbol)}
@@ -490,7 +526,7 @@ export default function CoinPage() {
                 {/* Right sidebar */}
                 <div className="analysis-sidebar">
                     {/* Score gauge */}
-                    <div className="card fade-in" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                         <div className="card-title" style={{ width: '100%', marginBottom: '1rem' }}>Signal Score</div>
                         <ScoreGauge score={a?.score || 0} size={160} />
                         <div style={{ marginTop: '0.5rem', textAlign: 'center' }}>
@@ -505,13 +541,13 @@ export default function CoinPage() {
                     </div>
 
                     {/* Score breakdown */}
-                    <div className="card fade-in fade-in-delay-1">
+                    <div className="card">
                         <div className="card-title" style={{ marginBottom: '1rem' }}>Score Breakdown</div>
                         <ScoreBreakdown details={a?.details} />
                     </div>
 
                     {/* Trade Plans Section */}
-                    <div className="fade-in fade-in-delay-2">
+                    <div>
                         <div className="card-title" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                             📋 Active Trade Plans
                             <span className="tooltip-trigger" data-tooltip="AI-generated entry, stop, and target prices for different time horizons.">ℹ️</span>
@@ -532,7 +568,10 @@ export default function CoinPage() {
                                             cursor: 'pointer',
                                             transition: 'all 0.3s ease'
                                         }}
-                                        onClick={() => setSelectedHorizon(key)}
+                                        onClick={() => {
+                                            setSelectedHorizon(key);
+                                            localStorage.setItem('market_horizon', reverseHorizonMap[key]);
+                                        }}
                                     >
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
                                             <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{h.label} Outlook</div>
@@ -542,9 +581,11 @@ export default function CoinPage() {
                                         </div>
                                         <TradeBox
                                             tradePlan={h.trade_plan}
+                                            isSaving={saving && selectedHorizon === key}
+                                            isSaved={savedHorizons[key]}
                                             onSave={() => {
                                                 setSelectedHorizon(key);
-                                                handleSaveTrade();
+                                                handleSaveTrade(key);
                                             }}
                                         />
                                     </div>
@@ -565,7 +606,7 @@ export default function CoinPage() {
 
                     {/* Risk check */}
                     {a?.risk_check && (
-                        <div className="card fade-in fade-in-delay-3">
+                        <div className="card">
                             <div className="card-title" style={{ marginBottom: '0.75rem' }}>⚖️ Risk Check</div>
                             <div style={{
                                 padding: '0.5rem 0.75rem',
@@ -594,7 +635,7 @@ export default function CoinPage() {
                     )}
 
                     {/* Market regime */}
-                    <div className="card fade-in fade-in-delay-4">
+                    <div className="card-delay-4">
                         <div className="card-title" style={{ marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                             Market Regime
                             <span className="tooltip-trigger" data-tooltip="The 'Traffic Light' for the entire market. 🟢 Risk-On: BTC is in an uptrend; safe to buy. 🔴 Risk-Off: BTC is in a downtrend; be very cautious even with buy signals.">ℹ️</span>
@@ -611,7 +652,7 @@ export default function CoinPage() {
             {/* Whale & Sentiment Hub */}
             <div className="analysis-grid" style={{ marginTop: '1.5rem' }}>
                 {/* News & Sentiment */}
-                <div className="card fade-in">
+                <div className="card">
                     <div className="card-title" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         📰 News & Sentiment
                         <span className="tooltip-trigger" data-tooltip="Latest headlines and AI-driven sentiment analysis. Bullish news often leads to price pumps.">ℹ️</span>
@@ -648,7 +689,7 @@ export default function CoinPage() {
                 </div>
 
                 {/* Whale Tracker (Large Trades) */}
-                <div className="card fade-in">
+                <div className="card">
                     <div className="card-title" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         🐋 Whale Tracker
                         <span className="tooltip-trigger" data-tooltip="Real-time monitoring of trades &gt; $100,000. Large buys (Green) indicate whale accumulation; large sells (Red) indicate distribution.">ℹ️</span>
